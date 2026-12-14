@@ -1,10 +1,12 @@
-# Builds this app's image and uploads it to its repository in the shared Azure
-# registry (purvashared82aaf9d4.azurecr.io/purva-main). It does NOT deploy:
-# RishabhWDB/purva-platform does, usually within 5-15 minutes, and holds the
-# app's settings. This repo's Azure identity can only upload images.
+# Builds this app's image and uploads it to its repository in the Azure registry. It
+# does NOT deploy: the platform repo does, usually within 5-15 minutes, and holds the
+# app's settings.
 #
-# Sign-in uses this repo's AZURE_* Actions variables; the registry comes from
-# deploy/azure-deploy.conf.
+# Signing in to the registry, one of two ways:
+# - Actions variable AZURE_ACR_USER set: a registry token that can only upload to this
+#   app's repository (variables AZURE_ACR, AZURE_ACR_USER, AZURE_APP and secret
+#   AZURE_ACR_PASSWORD, all set by the platform repo: scripts/account.sh teams).
+# - otherwise: OIDC as this repo's Azure identity, as set up before (this repo's AZURE_* Actions variables; the registry from deploy/azure-deploy.conf).
 name: Deploy to Azure
 
 on:
@@ -31,12 +33,12 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  APP_NAME: purva-main
+  APP_NAME: ${{ vars.AZURE_APP || 'purva-main' }}
   RESOURCE_GROUP: purva-main
 
 jobs:
   deploy:
-    if: vars.AZURE_CLIENT_ID != ''
+    if: vars.AZURE_CLIENT_ID != '' || vars.AZURE_ACR_USER != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -46,6 +48,7 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Azure login (OIDC)
+        if: vars.AZURE_ACR_USER == ''
         uses: azure/login@v3
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -55,9 +58,11 @@ jobs:
       - name: Pick the registry (deploy/azure-deploy.conf, else the AZURE_ACR variable)
         env:
           VAR_ACR: ${{ vars.AZURE_ACR }}
+          TOKEN_USER: ${{ vars.AZURE_ACR_USER }}
         run: |
           acr="$(sed -n 's/^ACR_NAME=//p' deploy/azure-deploy.conf 2>/dev/null | tail -1 | tr -d '\r ')"
-          [ -n "$acr" ] || acr="$VAR_ACR"
+          # With a registry token (company setup) the AZURE_ACR variable wins
+          if [ -n "$TOKEN_USER" ] || [ -z "$acr" ]; then acr="$VAR_ACR"; fi
           echo "$acr" | grep -Eq '^[a-z0-9]{5,50}$' || { echo "::error::bad registry name '$acr'"; exit 1; }
           echo "ACR=$acr" >> "$GITHUB_ENV"
           echo "Registry: $acr"
@@ -72,16 +77,25 @@ jobs:
           docker build --platform linux/amd64 -t "$IMAGE" .
 
       - name: Push image
+        env:
+          LOGIN: ${{ vars.AZURE_ACR_USER != '' && 'token' || 'oidc' }}
+          ACR_USER: ${{ vars.AZURE_ACR_USER }}
+          ACR_PASSWORD: ${{ secrets.AZURE_ACR_PASSWORD }}
         run: |
-          az acr login --name "$ACR"
+          if [ "$LOGIN" = token ]; then
+            printf '%s' "$ACR_PASSWORD" | docker login "$ACR.azurecr.io" --username "$ACR_USER" --password-stdin
+          else
+            az acr login --name "$ACR"
+          fi
           docker push "$IMAGE"
 
-      - name: Hand over to purva-platform (it deploys the image)
+      - name: Hand over to the platform repo (it deploys the image)
         env:
           UPLOADED: ${{ env.IMAGE }}
+          PLATFORM: ${{ vars.AZURE_ACR_USER != '' && format('{0}/platform', github.repository_owner) || 'RishabhWDB/purva-platform' }}
         run: |
-          echo "::notice::Uploaded $UPLOADED. RishabhWDB/purva-platform deploys it, usually within 5-15 minutes."
+          echo "::notice::Uploaded $UPLOADED. $PLATFORM deploys it, usually within 5-15 minutes."
           {
             echo "### Uploaded \`$UPLOADED\`"
-            echo "Goes live within about 5-15 minutes: https://github.com/RishabhWDB/purva-platform/actions"
+            echo "Goes live within about 5-15 minutes: https://github.com/$PLATFORM/actions"
           } >> "$GITHUB_STEP_SUMMARY"
