@@ -1,7 +1,8 @@
-# Website: builds frontend/ and publishes it to the Azure Static Web App
-# `purva-main-web`. Signs in with OIDC as the purva-main-github identity, which may only read
-# that Static Web App's upload token (fetched at run time, never stored).
-# Settings: this repo's AZURE_STATIC_WEB_APP and VITE_* Actions variables.
+# Website: builds frontend/ and publishes it to its Azure Static Web App.
+# The upload token, one of two ways:
+# - Actions variable AZURE_STATIC_WEB_APP_HOST set: the secret
+#   AZURE_STATIC_WEB_APPS_API_TOKEN (both set by the platform repo: scripts/account.sh teams).
+# - otherwise: read at run time, signed in with OIDC as this repo's Azure identity (AZURE_CLIENT_ID and AZURE_STATIC_WEB_APP variables).
 name: Deploy website to Azure
 
 on:
@@ -27,7 +28,7 @@ env:
 
 jobs:
   deploy:
-    if: vars.AZURE_CLIENT_ID != '' && vars.AZURE_STATIC_WEB_APP != ''
+    if: (vars.AZURE_CLIENT_ID != '' && vars.AZURE_STATIC_WEB_APP != '') || vars.AZURE_STATIC_WEB_APP_HOST != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -61,6 +62,7 @@ jobs:
           cp ../deploy/staticwebapp.config.json dist/
 
       - name: Azure login (OIDC)
+        if: vars.AZURE_STATIC_WEB_APP_HOST == ''
         uses: azure/login@v3
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -69,9 +71,13 @@ jobs:
 
       - name: Get upload token
         id: token
+        env:
+          HOST_VAR: ${{ vars.AZURE_STATIC_WEB_APP_HOST }}
+          TOKEN_SECRET: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
         run: |
-          token="$(az staticwebapp secrets list -n "$SWA_NAME" -g "$RESOURCE_GROUP" \
-            --query properties.apiKey -o tsv)"
+          if [ -n "$HOST_VAR" ]; then token="$TOKEN_SECRET"
+          else token="$(az staticwebapp secrets list -n "$SWA_NAME" -g "$RESOURCE_GROUP" \
+            --query properties.apiKey -o tsv)"; fi
           if [ -z "$token" ]; then echo "::error::could not read the upload token of $SWA_NAME"; exit 1; fi
           echo "::add-mask::$token"
           echo "value=$token" >> "$GITHUB_OUTPUT"
@@ -88,8 +94,10 @@ jobs:
       - name: Check the live site (up to 5 minutes)
         env:
           API_BASE: ${{ vars.VITE_API_BASE_URL }}
+          HOST_VAR: ${{ vars.AZURE_STATIC_WEB_APP_HOST }}
         run: |
-          host="$(az staticwebapp show -n "$SWA_NAME" -g "$RESOURCE_GROUP" --query defaultHostname -o tsv)"
+          host="$HOST_VAR"
+          [ -n "$host" ] || host="$(az staticwebapp show -n "$SWA_NAME" -g "$RESOURCE_GROUP" --query defaultHostname -o tsv)"
           site="https://$host"
           want="$(grep -oE '/assets/index-[^"]+\.js' frontend/dist/index.html | head -1)"
           deadline=$((SECONDS + 300))
