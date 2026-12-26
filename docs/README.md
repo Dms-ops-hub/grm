@@ -5,6 +5,7 @@ GRM is a grievance portal. Residents, employees and contractors file complaints,
 | Document | What is in it |
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How the app works, with diagrams |
+| [FILES.md](FILES.md) | What each file does, one line each |
 | [BUGS.md](BUGS.md) | Things that behave wrongly, worst first |
 | [ISSUES.md](ISSUES.md) | Data, reliability and operations risks |
 | [CLEANUP.md](CLEANUP.md) | Dead code, duplicates and leftovers |
