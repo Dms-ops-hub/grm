@@ -1,8 +1,8 @@
 # Bugs
 
-Line numbers are for commit `87f4ab9`. The bugs are sorted by how much they matter.
+Line numbers are for commit `87f4ab9`. The table is sorted by how much they matter. Numbers 46 and 47 were found in a second review and are described at the end.
 
-8 high, 18 medium, 19 low.
+9 high, 19 medium, 19 low.
 
 | # | Severity | Bug |
 |---|---|---|
@@ -14,6 +14,7 @@ Line numbers are for commit `87f4ab9`. The bugs are sorted by how much they matt
 | [6](#bug-6) | High | "Speak to a Human" sends every chat to CRM, whatever it is about |
 | [7](#bug-7) | High | Every complaint in a department goes to the same person |
 | [8](#bug-8) | High | Level escalation stops once staff open a complaint |
+| [46](#bug-46) | High | A complaint in the wrong department can't be moved |
 | [9](#bug-9) | Medium | The chat forgets the latest messages in a long conversation |
 | [10](#bug-10) | Medium | Keyword rules put complaints in the wrong place |
 | [11](#bug-11) | Medium | In the chat, a failed AI check hides a serious complaint |
@@ -32,6 +33,7 @@ Line numbers are for commit `87f4ab9`. The bugs are sorted by how much they matt
 | [24](#bug-24) | Medium | A failed photo upload is reported as a success |
 | [25](#bug-25) | Medium | Pending rejections can sit at HEAD forever |
 | [26](#bug-26) | Medium | Staff are emailed about High complaints that may not exist |
+| [47](#bug-47) | Medium | The level timers also run at night, on Sundays and on holidays |
 | [27](#bug-27) | Low | Handed-over chats lose the person's contact details |
 | [28](#bug-28) | Low | Clearing a profile field does nothing |
 | [29](#bug-29) | Low | Feedback can be sent more than once, or refused without a word |
@@ -471,3 +473,33 @@ The dashboard has no button to reopen a closed complaint, but the server accepts
 - "Account Status" always says "Active", also for a deactivated account.
 
 **Fix:** remove the promise, or build it. Someone may rely on the emergency contact.
+
+<a id="bug-46"></a>
+## 46. A complaint in the wrong department can't be moved
+
+**Where:** `backend/main.py:384-395`, `1497-1806`; `frontend/src/pages/AdminDashboard.jsx`
+
+The AI and some keywords choose the department and the severity. Both can be wrong, see [bug 3](#bug-3) and [bug 10](#bug-10). But no address of the server and no button on the dashboard can change them later. Staff can only change the status and escalate inside the same department.
+
+Example: "The waterproofing failed prematurely" lands with the Investors department. Those staff can't pass it on to the building team. They can only close or reject it, and the resident has to file it again. If the AI chose "Low" or "High" wrongly, the deadline stays wrong too.
+
+**Fix:** Add a "Move" button for staff at HEAD and for super admins. It changes department and severity, starts the timers again, writes an entry to the history and informs the new department.
+
+<a id="bug-47"></a>
+## 47. The level timers also run at night, on Sundays and on holidays
+
+**Where:** `backend/agent/nodes/router.py:26-31`, `211-216`; `backend/utils/sla_monitor.py:42-156`
+
+The deadline for the solution counts working days and knows holidays. The timers that pass a complaint from level to level don't. They count plain hours: 48 for L1, 24 for L2, 12 for L3 and 4 for HEAD.
+
+*Tested* with the real functions:
+
+| Filed | Then | Reaches HEAD | HEAD deadline |
+|---|---|---|---|
+| High, Saturday 18:00 | L3 on Sunday 18:00 | Monday 06:00 | Monday 10:00 |
+| High, Thursday 19:00 | L3 on Friday 19:00 | Saturday 07:00 | Saturday 11:00 |
+| Medium, Friday 20:00 | L2 on Sunday 20:00, L3 on Monday 20:00 | Tuesday 08:00 | Tuesday 12:00 |
+
+So many complaints reach the head of the department although no one had a working hour to look at them. The person who complained gets a message about each step. After a while nobody takes the escalations seriously.
+
+**Fix:** Count working hours, for example 10:00 to 18:00 on working days, with the calendar in `sla/calendar.py`.

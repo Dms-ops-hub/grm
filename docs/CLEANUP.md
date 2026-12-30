@@ -28,6 +28,7 @@ Nothing here changes behaviour. Items are safe to do one at a time.
 | `backend/agent/nodes/classify_department.py:225-351` | 127 lines after a `return`. They can never run |
 | `backend/agent/nodes/retrieve.py:17` | `_rewrite_query` |
 | `backend/main.py:1029`, `agents/intent/intent.py` | The `/api/agents/classify` route and its keyword list. The website never calls them |
+| `backend/main.py:2237`, `2435` | The addresses `/api/chat/session/latest` and `/api/profile/avatar`. No page calls them, so nobody can upload a profile picture |
 | The three `Lodge*.jsx` forms | `sendToChat`, and the `queryRedirect` message block, which can never appear |
 | `frontend/src/pages/Index.jsx:10` | `adminUser` does not exist in the sign-in context, so it is always empty |
 | `frontend/package.json` | `i18next`, `react-i18next`, `i18next-http-backend` and `i18next-browser-languagedetector`. The app has its own `i18n.js` |
